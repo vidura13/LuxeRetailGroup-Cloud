@@ -1,0 +1,27 @@
+
+services:
+  inventory-service:
+    image: "116550941373.dkr.ecr.ap-southeast-2.amazonaws.com/luxeretail-inventory:${IMAGE_TAG:?IMAGE_TAG must be set}"
+    container_name: luxeretail-inventory
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:postgresql://${DB_HOST}:5432/inventory_db
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "8081:8081"
+
+  order-service:
+    image: "116550941373.dkr.ecr.ap-southeast-2.amazonaws.com/luxeretail-order:${IMAGE_TAG:?IMAGE_TAG must be set}"
+    container_name: luxeretail-order
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:postgresql://${DB_HOST}:5432/order_db
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      INVENTORY_SERVICE_URL: http://inventory-service:8081
+    ports:
+      - "8082:8082"
+    depends_on:
+      inventory-service:
+        condition: service_started
