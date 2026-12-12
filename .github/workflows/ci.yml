@@ -1,0 +1,128 @@
+
+name: LuxeRetail CI Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-and-scan:
+    name: Build, Test and Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      inventory-db:
+        image: postgres:16
+        env:
+          POSTGRES_DB: inventory_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d inventory_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      order-db:
+        image: postgres:16
+        env:
+          POSTGRES_DB: order_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d order_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Java 17
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: |
+            inventory-service/pom.xml
+            order-service/pom.xml
+
+      - name: Make Maven wrappers executable
+        run: |
+          chmod +x inventory-service/mvnw
+          chmod +x order-service/mvnw
+
+      - name: Build and test Inventory Service
+        working-directory: inventory-service
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/inventory_db
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+        run: ./mvnw -B clean verify
+
+      - name: Build and test Order Service
+        working-directory: order-service
+        env:
+          DB_URL: jdbc:postgresql://localhost:5433/order_db
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+          INVENTORY_SERVICE_URL: http://localhost:8081
+        run: ./mvnw -B clean verify
+
+      - name: Scan repository with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL,HIGH
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+
+      - name: Build Inventory Docker image
+        run: |
+          docker build \
+            -t luxeretail-inventory:${{ github.sha }} \
+            ./inventory-service
+
+      - name: Build Order Docker image
+        run: |
+          docker build \
+            -t luxeretail-order:${{ github.sha }} \
+            ./order-service
+
+      - name: Scan Inventory Docker image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          scan-type: image
+          image-ref: luxeretail-inventory:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+
+      - name: Scan Order Docker image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          scan-type: image
+          image-ref: luxeretail-order:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
