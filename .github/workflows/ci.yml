@@ -166,5 +166,15 @@ jobs:
         run: |
           docker tag luxeretail-order:${{ github.sha }} 116550941373.dkr.ecr.ap-southeast-2.amazonaws.com/luxeretail-order:${{ github.sha }}
           docker push 116550941373.dkr.ecr.ap-southeast-2.amazonaws.com/luxeretail-order:${{ github.sha }}
+
+      - name: Deploy to EC2 through Systems Manager
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          AWS_REGION: ap-southeast-2
+          EC2_INSTANCE_ID: i-0651a9cc6af5dc6c8
+          ECR_REGISTRY: 116550941373.dkr.ecr.ap-southeast-2.amazonaws.com
+          IMAGE_TAG: ${{ github.sha }}
+          ALB_URL: http://LuxeRetail-ALB-1465896889.ap-southeast-2.elb.amazonaws.com
+        run: bash .github/scripts/deploy-ec2.sh
   
     
